@@ -1,0 +1,29 @@
+name: Refresh Himachal map
+on:
+  schedule: [{ cron: '0 3 1 * *' }]   # 1st of every month, 03:00 UTC
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pmtiles
+        run: |
+          # Pinned release (no API lookup, so no rate limits). Bump the version when needed.
+          curl -sfL https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz | tar xz pmtiles
+      - name: Cut Himachal from the latest Protomaps build (zoom 0-14, < 100 MB for Pages)
+        run: |
+          BUILD=$(curl -s https://build-metadata.protomaps.dev/builds.json | grep -oE '[0-9]{8}\.pmtiles' | sort | tail -1)
+          ./pmtiles extract "https://build.protomaps.com/$BUILD" himachal.pmtiles --bbox=75.5,30.3,79.1,33.3 --maxzoom=14
+          ls -l himachal.pmtiles && echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+      - name: Publish (replace history so the repo stays small)
+        run: |
+          rm pmtiles
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan fresh
+          git add -A
+          git commit -qm "Himachal map from Protomaps $BUILD"
+          git push -f origin fresh:main
